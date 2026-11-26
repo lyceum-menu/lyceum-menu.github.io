@@ -41,6 +41,9 @@ header.top p{margin:0;color:var(--mute);font-size:14px}
 .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 11px;font-size:14px;cursor:pointer}
 .chip[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
 .chip[aria-pressed=true]::before{content:"без ";}
+.chip.k[aria-pressed=true]::before{content:none}
+.filter .hint+.chips{margin-bottom:4px}
+.filter .hint.k{margin-top:14px}
 section.cat{padding-top:18px}
 section.cat h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--red);margin:0 0 6px;font-weight:700}
 .item{border-bottom:1px solid var(--line)}
@@ -102,11 +105,13 @@ footer strong{color:var(--ink)}
     <div class="tools">
       <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Блюдо или продукт" autocomplete="off" aria-label="Поиск по названию и составу"></label>
-      <button class="fbtn" id="fBtn" aria-expanded="false" aria-controls="filter">Аллергены</button>
+      <button class="fbtn" id="fBtn" aria-expanded="false" aria-controls="filter">Фильтры</button>
     </div>
     <div class="filter" id="filter">
-      <p class="hint">Отметьте то, что вам нельзя: такие позиции скроются.</p>
+      <p class="hint">Аллергены: отметьте то, что вам нельзя, и такие позиции скроются.</p>
       <div class="chips" id="chips"></div>
+      <p class="hint k">Калорийность порции</p>
+      <div class="chips" id="kchips"></div>
     </div>
     <nav class="cats" id="cats" aria-label="Категории"></nav>
   </div>
@@ -126,10 +131,12 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=n=>(Math.round(n*10)/10).toString().replace('.',',');
 const st={drink:false,q:'',ex:new Set(),open:new Set(),vi:{}};
+const KC=[0,200,300,400,500,700];st.kmax=0;
 try{const s=JSON.parse(localStorage.getItem('licei-menu-ex')||'[]');s.forEach(a=>D.allergens.includes(a)&&st.ex.add(a))}catch(e){}
 
 function variants(it){return it.v.length?it.v:[{l:'',al:it.al}]}
-function okVariants(it){return variants(it).map((v,i)=>[v,i]).filter(([v])=>!v.al.some(a=>st.ex.has(a)))}
+function vOk(v){return !v.al.some(a=>st.ex.has(a))&&(!st.kmax||(v.k!=null&&v.k<=st.kmax))}
+function okVariants(it){return variants(it).map((v,i)=>[v,i]).filter(([v])=>vOk(v))}
 function matches(it){
   if(!st.q)return true;
   const q=st.q.toLowerCase().replace(/ё/g,'е');
@@ -142,7 +149,8 @@ function curV(it){
 }
 function chips(){
   $('#chips').innerHTML=D.allergens.map(a=>`<button class="chip" data-a="${esc(a)}" aria-pressed="${st.ex.has(a)}">${esc(a)}</button>`).join('');
-  const n=st.ex.size; const b=$('#fBtn'); b.textContent=n?`Без: ${n}`:'Аллергены'; b.classList.toggle('on',n>0);
+  $('#kchips').innerHTML=KC.map(k=>`<button class="chip k" data-k="${k}" aria-pressed="${st.kmax===k}">${k?`до ${k} ккал`:'любая'}</button>`).join('');
+  const n=st.ex.size+(st.kmax?1:0); const b=$('#fBtn'); b.textContent=n?`Фильтры: ${n}`:'Фильтры'; b.classList.toggle('on',n>0);
 }
 function card(it){
   const vi=curV(it), vs=variants(it), v=vs[vi], ok=okVariants(it);
@@ -162,8 +170,8 @@ function card(it){
         const segRow=(title,k)=>{const cur=part(v,k);const vals=[...new Set(it.v.map(x=>part(x,k)))].filter(Boolean);
           if(vals.length<2)return '';
           return `<div class="lbl">${title}</div><div class="seg">`+vals.map(val=>{
-            const pick=it.v.findIndex(x=>part(x,k)===val&&(!two||part(x,1-k)===part(v,1-k))&&!x.al.some(a=>st.ex.has(a)));
-            const alt=pick<0?it.v.findIndex(x=>part(x,k)===val&&!x.al.some(a=>st.ex.has(a))):pick;
+            const pick=it.v.findIndex(x=>part(x,k)===val&&(!two||part(x,1-k)===part(v,1-k))&&vOk(x));
+            const alt=pick<0?it.v.findIndex(x=>part(x,k)===val&&vOk(x)):pick;
             return alt<0?'':`<button data-v="${alt}" aria-pressed="${val===cur}">${esc(val)}</button>`}).join('')+`</div>`};
         more+=two?segRow('Размер',0)+segRow('Молоко',1):segRow('Порция',0);
       }
@@ -199,6 +207,7 @@ let t;$('#q').oninput=e=>{clearTimeout(t);t=setTimeout(()=>{st.q=e.target.value.
 $('#fBtn').onclick=()=>{const f=$('#filter');f.classList.toggle('open');$('#fBtn').setAttribute('aria-expanded',f.classList.contains('open'))};
 $('#chips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const a=b.dataset.a;st.ex.has(a)?st.ex.delete(a):st.ex.add(a);
   localStorage.setItem('licei-menu-ex',JSON.stringify([...st.ex]));chips();render()};
+$('#kchips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;st.kmax=+b.dataset.k;chips();render()};
 $('#list').onclick=e=>{
   const vb=e.target.closest('.seg button');const art=e.target.closest('.item');if(!art)return;const id=art.dataset.id;
   if(vb){st.vi[id]=+vb.dataset.v;rerenderItem(id);return}
